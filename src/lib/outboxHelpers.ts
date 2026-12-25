@@ -7,7 +7,10 @@ export type OutboxSyncedEntityBucket =
   | 'supplier_purchase'
   | 'supplier_payment'
   | 'expense'
-  | 'owner_capital';
+  | 'owner_capital'
+  | 'mobile_unit'
+  | 'product'
+  | 'dealer';
 
 export interface OutboxEntityRef {
   bucket: OutboxSyncedEntityBucket;
@@ -69,6 +72,19 @@ export function extractOutboxEntityRefs(
     else if (et === 'supplier_payment') addRef('supplier_payment', flatId);
     else if (et === 'expense') addRef('expense', flatId);
     else if (et === 'owner_capital') addRef('owner_capital', flatId);
+    else if (et === 'mobile_lot' || et === 'mobile_unit') addRef('mobile_unit', flatId);
+    else if (et === 'product') addRef('product', flatId);
+    else if (et === 'dealer') addRef('dealer', flatId);
+  }
+
+  const unitId = typeof payload.unitId === 'string' ? payload.unitId.trim() : '';
+  if (unitId) addRef('mobile_unit', unitId);
+
+  if (Array.isArray(payload.units)) {
+    for (const u of payload.units) {
+      const uid = readIdProp(u);
+      if (uid) addRef('mobile_unit', uid);
+    }
   }
 
   return refs;

@@ -52,6 +52,7 @@ interface UseEntityDeleteActionsParams {
     action: SyncOutboxOperation['action'];
     summary: string;
     payload: Record<string, unknown>;
+    onRollback?: () => void;
   }) => void;
   allUsers: User[];
   setAllUsers: React.Dispatch<React.SetStateAction<User[]>>;
@@ -189,8 +190,13 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
         }
       }
     }
+    const prevSalesSnapshot = sales;
+    const prevPaymentsSnapshot = payments;
+    const prevMobileUnitsSnapshot = mobileUnits;
+
     setPayments(updatedPayments);
     setSales((prev) => prev.filter((s) => s.id !== saleId));
+    markQueryEntityDeleted(saleId);
     purgeLocalHistory(tokens);
 
     enqueueOutboxOperation({
@@ -199,6 +205,23 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
       action: 'delete',
       summary: `Deleted invoice ${sale.invoiceNumber}`,
       payload: { id: saleId },
+      onRollback: () => {
+        unmarkQueryEntityDeleted(saleId);
+        setSales(prevSalesSnapshot);
+        setPayments(prevPaymentsSnapshot);
+        setMobileUnits(prevMobileUnitsSnapshot);
+        if (!sale.isReversed) {
+          sale.items.forEach((item) => {
+            setInventoryLocations((prev) =>
+              prev.map((l) =>
+                l.productId === item.productId && l.shelfId === item.shelfId
+                  ? { ...l, quantity: Math.max(0, l.quantity - item.quantity) }
+                  : l
+              )
+            );
+          });
+        }
+      },
     });
     showToast({
       type: 'success',
@@ -235,7 +258,11 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
       );
     }
 
+    const prevPaymentsSnapshot = payments;
+    const prevSalesSnapshot = sales;
+
     setPayments((prev) => prev.filter((p) => p.id !== paymentId));
+    markQueryEntityDeleted(paymentId);
     purgeLocalHistory([payment.id, payment.paymentNumber]);
 
     enqueueOutboxOperation({
@@ -244,6 +271,11 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
       action: 'delete',
       summary: `Deleted payment ${payment.paymentNumber}`,
       payload: { id: paymentId },
+      onRollback: () => {
+        unmarkQueryEntityDeleted(paymentId);
+        setPayments(prevPaymentsSnapshot);
+        setSales(prevSalesSnapshot);
+      },
     });
     showToast({
       type: 'success',
@@ -263,6 +295,7 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
     if (!loan) return { success: false, error: 'Loan not found.' };
 
     setDealerLoans((prev) => prev.filter((l) => l.id !== loanId));
+    markQueryEntityDeleted(loanId);
     purgeLocalHistory([loan.id, loan.loanNumber]);
 
     enqueueOutboxOperation({
@@ -271,6 +304,10 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
       action: 'delete',
       summary: `Deleted loan ${loan.loanNumber}`,
       payload: { id: loanId },
+      onRollback: () => {
+        unmarkQueryEntityDeleted(loanId);
+        setDealerLoans((prev) => (prev.some((l) => l.id === loan.id) ? prev : [loan, ...prev]));
+      },
     });
     showToast({
       type: 'success',
@@ -577,12 +614,20 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
       ...dealerSupPayments.flatMap((p) => [p.id, p.paymentNumber]),
     ];
 
+    const prevSalesSnapshot = sales;
+    const prevPaymentsSnapshot = payments;
+    const prevLoansSnapshot = dealerLoans;
+    const prevSupPurchasesSnapshot = supplierPurchases;
+    const prevSupPaymentsSnapshot = supplierPayments;
+    const prevMobileUnitsSnapshot = mobileUnits;
+
     setSales((prev) => prev.filter((s) => s.dealerId !== id));
     setPayments((prev) => prev.filter((p) => p.dealerId !== id));
     setDealerLoans((prev) => prev.filter((l) => l.dealerId !== id));
     setSupplierPurchases((prev) => prev.filter((p) => p.dealerId !== id));
     setSupplierPayments((prev) => prev.filter((p) => p.dealerId !== id));
     setDealers((prev) => prev.filter((d) => d.id !== id));
+    markQueryEntityDeleted(id);
     purgeLocalHistory(tokens);
 
     enqueueOutboxOperation({
@@ -591,6 +636,16 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
       action: 'delete',
       summary: `Deleted dealer ${dealer.businessName}`,
       payload: { id },
+      onRollback: () => {
+        unmarkQueryEntityDeleted(id);
+        setDealers((prev) => (prev.some((d) => d.id === dealer.id) ? prev : [dealer, ...prev]));
+        setSales(prevSalesSnapshot);
+        setPayments(prevPaymentsSnapshot);
+        setDealerLoans(prevLoansSnapshot);
+        setSupplierPurchases(prevSupPurchasesSnapshot);
+        setSupplierPayments(prevSupPaymentsSnapshot);
+        setMobileUnits(prevMobileUnitsSnapshot);
+      },
     });
     showToast({
       type: 'success',
@@ -642,13 +697,24 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
       ...payments.filter((p) => orphanPaymentIds.has(p.id)).flatMap((p) => [p.id, p.paymentNumber]),
     ];
 
+    const prevSalesSnapshot = sales;
+    const prevPaymentsSnapshot = payments;
+    const prevMovements = stockMovements.filter((m) => m.productId === id);
+    const prevAdjustments = stockAdjustments.filter((a) => a.productId === id);
+    let removedLocations: InventoryLocation[] = [];
+
     setSales(nextSales);
     setPayments(nextPayments);
     setMobileUnits((prev) => prev.filter((u) => u.productId !== id));
     setStockMovements((prev) => prev.filter((m) => m.productId !== id));
     setStockAdjustments((prev) => prev.filter((a) => a.productId !== id));
-    setInventoryLocations((prev) => prev.filter((l) => l.productId !== id));
+    setInventoryLocations((prev) => {
+      removedLocations = prev.filter((l) => l.productId === id);
+      return prev.filter((l) => l.productId !== id);
+    });
     setProducts((prev) => prev.filter((p) => p.id !== id));
+    markQueryEntityDeleted(id);
+    prodMobiles.forEach((m) => markQueryEntityDeleted(m.id));
     purgeLocalHistory(tokens);
 
     enqueueOutboxOperation({
@@ -657,6 +723,31 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
       action: 'delete',
       summary: `Deleted product ${prod.name}`,
       payload: { id },
+      onRollback: () => {
+        unmarkQueryEntityDeleted(id);
+        prodMobiles.forEach((m) => unmarkQueryEntityDeleted(m.id));
+        setProducts((prev) => (prev.some((p) => p.id === prod.id) ? prev : [prod, ...prev]));
+        if (prodMobiles.length > 0) {
+          setMobileUnits((prev) => {
+            const existing = new Set(prev.map((u) => u.id));
+            return [...prodMobiles.filter((u) => !existing.has(u.id)), ...prev];
+          });
+        }
+        if (removedLocations.length > 0) {
+          setInventoryLocations((prev) => {
+            const existing = new Set(prev.map((l) => l.id));
+            return [...removedLocations.filter((l) => !existing.has(l.id)), ...prev];
+          });
+        }
+        if (prevMovements.length > 0) {
+          setStockMovements((prev) => [...prevMovements, ...prev]);
+        }
+        if (prevAdjustments.length > 0) {
+          setStockAdjustments((prev) => [...prevAdjustments, ...prev]);
+        }
+        setSales(prevSalesSnapshot);
+        setPayments(prevPaymentsSnapshot);
+      },
     });
     showToast({
       type: 'success',
@@ -744,7 +835,11 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
       }
     }
 
+    const prevSupPurchasesSnapshot = supplierPurchases;
+    const prevSupPaymentsSnapshot = supplierPayments;
+
     setMobileUnits((prev) => prev.filter((u) => u.id !== unitId));
+    markQueryEntityDeleted(unitId);
     purgeLocalHistory(historyTokens);
 
     enqueueOutboxOperation({
@@ -753,6 +848,23 @@ export function useEntityDeleteActions(params: UseEntityDeleteActionsParams) {
       action: 'delete',
       summary: `Deleted IMEI ${unit.imei}`,
       payload: { unitId },
+      onRollback: () => {
+        unmarkQueryEntityDeleted(unitId);
+        setMobileUnits((prev) => (prev.some((u) => u.id === unit.id) ? prev : [unit, ...prev]));
+        if (unit.status === 'available') {
+          setInventoryLocations((prev) =>
+            prev.map((l) =>
+              l.productId === unit.productId && l.shelfId === unit.shelfId
+                ? { ...l, quantity: l.quantity + 1 }
+                : l
+            )
+          );
+        }
+        if (linkedPur) {
+          setSupplierPurchases(prevSupPurchasesSnapshot);
+          setSupplierPayments(prevSupPaymentsSnapshot);
+        }
+      },
     });
     showToast({
       type: 'success',

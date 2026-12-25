@@ -95,6 +95,7 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
   const [isSyncDrawerOpen, setIsSyncDrawerOpen] = useState<boolean>(false);
   const notifiedFailuresRef = useRef<Set<string>>(new Set());
   const inFlightOpIdsRef = useRef<Set<string>>(new Set());
+  const rollbackCallbacksRef = useRef<Map<string, () => void>>(new Map());
   const isSyncingRef = useRef<boolean>(false);
 
   const markEntityIdsSynced = useCallback(
@@ -349,15 +350,35 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
   }, [syncOutbox, activeOutboxKey, isHydratingWorkspace, isAuthenticated]);
 
   const revertRejectedOutboxOp = useCallback(
-    (op: Pick<SyncOutboxOperation, 'action' | 'entityType' | 'payload'>) => {
+    (op: Pick<SyncOutboxOperation, 'action' | 'entityType' | 'payload'> & { opId?: string }) => {
       const refs = extractOutboxEntityRefs(op);
       const topId =
         typeof op.payload?.id === 'string' && op.payload.id.trim() ? op.payload.id.trim() : '';
-      const allIds = new Set<string>([...refs.map((r) => r.id), ...(topId ? [topId] : [])]);
+      const unitId =
+        typeof op.payload?.unitId === 'string' && op.payload.unitId.trim()
+          ? op.payload.unitId.trim()
+          : '';
+      const allIds = new Set<string>([
+        ...refs.map((r) => r.id),
+        ...(topId ? [topId] : []),
+        ...(unitId ? [unitId] : []),
+      ]);
 
       for (const id of allIds) {
         unmarkQueryEntityCreated(id);
         unmarkQueryEntityDeleted(id);
+      }
+
+      if (op.opId) {
+        const customRollback = rollbackCallbacksRef.current.get(op.opId);
+        if (customRollback) {
+          rollbackCallbacksRef.current.delete(op.opId);
+          try {
+            customRollback();
+          } catch {
+            // ignore rollback errors
+          }
+        }
       }
 
       if (op.action === 'create' && refs.length > 0) {
@@ -407,6 +428,7 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
       action: SyncOutboxOperation['action'];
       summary: string;
       payload: Record<string, unknown>;
+      onRollback?: () => void;
     }) => {
       // Track optimistic create/delete IDs immediately so every page reflects the change in 0ms
       const refs = extractOutboxEntityRefs(opParams);
@@ -414,8 +436,16 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
         typeof opParams.payload?.id === 'string' && opParams.payload.id.trim()
           ? opParams.payload.id.trim()
           : '';
-      const allIds = new Set<string>([...refs.map((r) => r.id), ...(topId ? [topId] : [])]);
-      if (opParams.action === 'create') {
+      const unitId =
+        typeof opParams.payload?.unitId === 'string' && opParams.payload.unitId.trim()
+          ? opParams.payload.unitId.trim()
+          : '';
+      const allIds = new Set<string>([
+        ...refs.map((r) => r.id),
+        ...(topId ? [topId] : []),
+        ...(unitId ? [unitId] : []),
+      ]);
+      if (opParams.action === 'create' || opParams.action === 'batch_create') {
         for (const id of allIds) markQueryEntityCreated(id);
       } else if (opParams.action === 'delete') {
         for (const id of allIds) markQueryEntityDeleted(id);
@@ -441,6 +471,10 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
         retryCount: 0,
       };
 
+      if (opParams.onRollback) {
+        rollbackCallbacksRef.current.set(op.opId, opParams.onRollback);
+      }
+
       setSyncOutbox((prev) => [op, ...prev]);
 
       if (isOnline && hasLiveTarget) {
@@ -448,6 +482,7 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
         pushOutboxOperation(backendConfig, op)
           .then((res) => {
             if (res.success) {
+              rollbackCallbacksRef.current.delete(op.opId);
               invalidateQueries(getPrefixesForOutboxEntity(op.entityType));
             }
             const nowStr = formatLocalTimestamp(new Date(), true);
@@ -497,23 +532,8 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
                   ],
                 })
               );
-            } else if (res.errorCategory === 'server') {
-              showToast({
-                type: 'warning',
-                title: 'Server Error — Saved Locally (Retrying)',
-                description: `${op.summary} was saved locally and will auto-retry shortly.${
-                  res.error ? ` (${res.error})` : ''
-                }`,
-              });
-            } else {
-              showToast({
-                type: 'warning',
-                title: 'Slow Internet — Saved Locally',
-                description: `${op.summary} was saved locally and will auto-sync when connection stabilizes.${
-                  res.error ? ` (${res.error})` : ''
-                }`,
-              });
             }
+            // Retryable failures stay silent while the outbox auto-retries up to 3 times.
           })
           .finally(() => {
             inFlightOpIdsRef.current.delete(op.opId);
@@ -591,6 +611,7 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
               syncedCount += 1;
               syncedOps.push({ ...op, serverData: res.data });
               notifiedFailuresRef.current.delete(op.opId);
+              rollbackCallbacksRef.current.delete(op.opId);
               updatedMap.set(op.opId, {
                 ...op,
                 status: 'synced',
@@ -603,16 +624,21 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
               });
             } else {
               failedCount += 1;
+              const nextRetryCount = op.retryCount + 1;
+              const exhaustedRetries = res.retryable === false || nextRetryCount >= 4;
               const failedOp: SyncOutboxOperation = {
                 ...op,
                 status: 'failed',
-                retryCount: op.retryCount + 1,
+                retryCount: nextRetryCount,
                 lastError: res.error,
                 httpStatus: res.httpStatus,
                 errorCategory: res.errorCategory,
-                retryable: res.retryable,
+                retryable: exhaustedRetries ? false : res.retryable,
                 retryAfterMs: res.retryAfterMs,
               };
+              if (exhaustedRetries) {
+                revertRejectedOutboxOp(op);
+              }
               failedOps.push(failedOp);
               updatedMap.set(op.opId, failedOp);
               if (res.errorCategory === 'auth' || res.errorCategory === 'rate_limit') {
@@ -670,7 +696,7 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
           const alertableOps = silent
             ? failedOps.filter(
                 (op) =>
-                  (op.retryable === false || op.retryCount >= 3) &&
+                  (op.retryable === false || op.retryCount >= 4) &&
                   !notifiedFailuresRef.current.has(op.opId)
               )
             : failedOps;
@@ -696,6 +722,7 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
       isCloudSession,
       activeOfflineQueueKey,
       markEntityIdsSynced,
+      revertRejectedOutboxOp,
       updateBackendConfig,
       logAudit,
       showToast,
@@ -721,7 +748,7 @@ export function useOutboxSyncEngine(params: UseOutboxSyncEngineParams) {
   const retryableOps = syncOutbox.filter(
     (o) =>
       !inFlightOpIdsRef.current.has(o.opId) &&
-      (o.status === 'pending' || (o.status === 'failed' && o.retryable !== false && o.retryCount < 3))
+      (o.status === 'pending' || (o.status === 'failed' && o.retryable !== false && o.retryCount < 4))
   );
   const autoRetryableCount = retryableOps.length;
   const hasOnlyFreshOnlinePending =
