@@ -140,12 +140,10 @@ export const ALL_ADDON_PACK_IDS: readonly AddonPackId[] = [
  */
 export const HIDDEN_ADDON_PACK_IDS: readonly AddonPackId[] = [
   'pack_spare_parts',
-  'pack_thermal_printing',
 ] as const;
 
 export const HIDDEN_FEATURE_KEYS: readonly FeatureKey[] = [
   'inventory.spare_parts',
-  'pos.thermal_printer',
 ] as const;
 
 const HIDDEN_PACK_SET = new Set<string>(HIDDEN_ADDON_PACK_IDS);
@@ -692,7 +690,7 @@ export const DEFAULT_TENANT_FEATURE_CONFIG: TenantFeatureConfig =
 
 /**
  * Normalizes any persisted or incoming JSON config into a strictly valid TenantFeatureConfig.
- * Hidden packs/features (Mobile Spare Parts & Thermal Printer) are always stripped.
+ * Hidden packs/features (Mobile Spare Parts) are always stripped.
  */
 export function normalizeTenantFeatureConfig(raw: unknown): TenantFeatureConfig {
   if (!raw || typeof raw !== 'object') {

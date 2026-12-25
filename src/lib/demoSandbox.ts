@@ -41,7 +41,6 @@ export interface DemoPresetDefinition {
 
 const baseNonCatalogPacks: AddonPackId[] = ALL_ADDON_PACK_IDS.filter(
   (id) =>
-    id !== 'pack_thermal_printing' &&
     id !== 'pack_serialized_mobiles' &&
     id !== 'pack_spare_parts'
 );
@@ -91,7 +90,7 @@ export const DEMO_PRESETS: Record<DemoPresetId, DemoPresetDefinition> = {
     description: 'Mobile IMEI phones, Accessories, Spare Parts, Dealers Khata, Reports & Expenses.',
     featureConfig: normalizeTenantFeatureConfig({
       plan: 'base',
-      enabledPacks: ALL_ADDON_PACK_IDS.filter((id) => id !== 'pack_thermal_printing'),
+      enabledPacks: [...ALL_ADDON_PACK_IDS],
       overrides: {},
     }),
   },

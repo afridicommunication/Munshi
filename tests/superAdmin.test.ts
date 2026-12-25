@@ -102,13 +102,13 @@ describe('Owner Dashboard security guards, branding & branch toggle', () => {
     }
   });
 
-  it('permanently hides Mobile Spare Parts and Thermal Printer across feature packs and resolution', () => {
+  it('permanently hides Mobile Spare Parts while keeping Thermal Printer visible and enabled', () => {
     assert.ok(HIDDEN_ADDON_PACK_IDS.includes('pack_spare_parts'));
-    assert.ok(HIDDEN_ADDON_PACK_IDS.includes('pack_thermal_printing'));
+    assert.equal(HIDDEN_ADDON_PACK_IDS.includes('pack_thermal_printing'), false);
     assert.ok(HIDDEN_FEATURE_KEYS.includes('inventory.spare_parts'));
-    assert.ok(HIDDEN_FEATURE_KEYS.includes('pos.thermal_printer'));
+    assert.equal(HIDDEN_FEATURE_KEYS.includes('pos.thermal_printer'), false);
     assert.equal(VISIBLE_ADDON_PACK_IDS.includes('pack_spare_parts'), false);
-    assert.equal(VISIBLE_ADDON_PACK_IDS.includes('pack_thermal_printing'), false);
+    assert.equal(VISIBLE_ADDON_PACK_IDS.includes('pack_thermal_printing'), true);
 
     const normalized = normalizeTenantFeatureConfig({
       plan: 'base',
@@ -120,13 +120,13 @@ describe('Owner Dashboard security guards, branding & branch toggle', () => {
     });
 
     assert.equal(normalized.enabledPacks.includes('pack_spare_parts'), false);
-    assert.equal(normalized.enabledPacks.includes('pack_thermal_printing'), false);
+    assert.equal(normalized.enabledPacks.includes('pack_thermal_printing'), true);
     assert.equal(normalized.overrides['inventory.spare_parts'], undefined);
-    assert.equal(normalized.overrides['pos.thermal_printer'], undefined);
+    assert.equal(normalized.overrides['pos.thermal_printer'], true);
 
     const resolved = resolveTenantFeatures(normalized);
     assert.equal(resolved['inventory.spare_parts'].state, 'disabled');
-    assert.equal(resolved['pos.thermal_printer'].state, 'disabled');
+    assert.equal(resolved['pos.thermal_printer'].state, 'enabled');
   });
 
   it('routes Owner Dashboard sections including Branch Features (/admin/modules)', () => {

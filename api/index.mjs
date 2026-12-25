@@ -1655,12 +1655,10 @@ var ALL_ADDON_PACK_IDS = [
   "pack_thermal_printing"
 ];
 var HIDDEN_ADDON_PACK_IDS = [
-  "pack_spare_parts",
-  "pack_thermal_printing"
+  "pack_spare_parts"
 ];
 var HIDDEN_FEATURE_KEYS = [
-  "inventory.spare_parts",
-  "pos.thermal_printer"
+  "inventory.spare_parts"
 ];
 var HIDDEN_PACK_SET = new Set(HIDDEN_ADDON_PACK_IDS);
 var HIDDEN_FEATURE_SET = new Set(HIDDEN_FEATURE_KEYS);
@@ -11157,7 +11155,7 @@ featureRouter.patch(
 
 // src/server/routes/platformAdminRoutes.ts
 import { Router as Router10 } from "express";
-import { and as and12, desc as desc7, eq as eq13, gte as gte4, lt, sql as sql9 } from "drizzle-orm";
+import { and as and12, desc as desc7, eq as eq13, gte as gte4, lt, ne as ne3, sql as sql9 } from "drizzle-orm";
 import { z as z5 } from "zod";
 var platformAdminRouter = Router10();
 function requireBranchManagementEnabled(_req, res, next) {
@@ -11666,6 +11664,35 @@ platformAdminRouter.post("/platform/auth/replace", requireDatabase, async (req, 
     return res.status(500).json({ error: "Unable to replace Super Admin account." });
   }
 });
+async function fetchPlatformStockCostsByShop(db) {
+  const [accRows, phoneRows] = await Promise.all([
+    db.select({
+      shopId: products.shopId,
+      cost: sql9`coalesce(sum(coalesce(${inventoryLocations.quantity}, 0) * ${products.purchaseCost}), 0)`
+    }).from(products).leftJoin(
+      inventoryLocations,
+      and12(
+        eq13(inventoryLocations.productId, products.id),
+        eq13(inventoryLocations.shopId, products.shopId)
+      )
+    ).where(ne3(products.trackingType, "serialized")).groupBy(products.shopId),
+    db.select({
+      shopId: mobileUnits.shopId,
+      cost: sql9`coalesce(sum(${mobileUnits.purchaseCost}), 0)`
+    }).from(mobileUnits).where(eq13(mobileUnits.status, "available")).groupBy(mobileUnits.shopId)
+  ]);
+  const accMap = new Map(accRows.map((r) => [r.shopId, Math.round(Number(r.cost || 0))]));
+  const phoneMap = new Map(phoneRows.map((r) => [r.shopId, Math.round(Number(r.cost || 0))]));
+  return (shopId) => {
+    const accessoriesCost = accMap.get(shopId) || 0;
+    const phonesCost = phoneMap.get(shopId) || 0;
+    return {
+      accessoriesCost,
+      phonesCost,
+      totalStockCost: accessoriesCost + phonesCost
+    };
+  };
+}
 platformAdminRouter.post("/platform/auth/login", requireDatabase, async (req, res) => {
   const parsed = superAdminLoginSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -11750,7 +11777,8 @@ platformAdminRouter.get(
         mobileCountsByShop,
         monthlySalesRows,
         monthlyPayRows,
-        monthlyExpRows
+        monthlyExpRows,
+        getShopStockCost
       ] = await Promise.all([
         db.select({
           id: shops.id,
@@ -11810,7 +11838,8 @@ platformAdminRouter.get(
         db.select({
           monthKey: sql9`to_char(date_trunc('month', ${expenses.createdAtTs} AT TIME ZONE 'Asia/Karachi'), 'YYYY-MM')`,
           totalExpenses: sql9`coalesce(sum(${expenses.amount}), 0)`
-        }).from(expenses).where(and12(eq13(expenses.isReversed, false), gte4(expenses.createdAtTs, sixMonthStart))).groupBy(sql9`to_char(date_trunc('month', ${expenses.createdAtTs} AT TIME ZONE 'Asia/Karachi'), 'YYYY-MM')`)
+        }).from(expenses).where(and12(eq13(expenses.isReversed, false), gte4(expenses.createdAtTs, sixMonthStart))).groupBy(sql9`to_char(date_trunc('month', ${expenses.createdAtTs} AT TIME ZONE 'Asia/Karachi'), 'YYYY-MM')`),
+        fetchPlatformStockCostsByShop(db)
       ]);
       const activeShopsCount = allShops.filter((s) => s.status === "active").length;
       const suspendedShopsCount = allShops.length - activeShopsCount;
@@ -11875,6 +11904,7 @@ platformAdminRouter.get(
         const pSales = Number(pRow?.grossSales || 0);
         const pCash = periodPayMap.get(s.id) || 0;
         const pExp = periodExpMap.get(s.id) || 0;
+        const stockCost = getShopStockCost(s.id);
         return {
           shopId: s.id,
           shopName: s.name,
@@ -11894,12 +11924,17 @@ platformAdminRouter.get(
           dealerCount: dealerShopMap.get(s.id) || 0,
           productCount: productShopMap.get(s.id) || 0,
           availableMobileCount: mobileShopMap.get(s.id) || 0,
+          accessoriesCost: stockCost.accessoriesCost,
+          phonesCost: stockCost.phonesCost,
+          totalStockCost: stockCost.totalStockCost,
           enabledPacksCount: cfg.enabledPacks.length,
           enabledFeaturesCount: summary.enabled,
           totalFeaturesCount: summary.total,
           createdAt: s.createdAt.toISOString()
         };
       }).sort((a, b) => b.periodSales - a.periodSales || b.allTimeSales - a.allTimeSales);
+      const totalAccessoriesCost = topShops.reduce((sum, s) => sum + s.accessoriesCost, 0);
+      const totalPhonesCost = topShops.reduce((sum, s) => sum + s.phonesCost, 0);
       return res.json({
         period,
         periodLabel: label,
@@ -11919,7 +11954,10 @@ platformAdminRouter.get(
           totalDealers,
           totalStaff,
           totalProducts,
-          totalAvailableMobiles
+          totalAvailableMobiles,
+          accessoriesCost: totalAccessoriesCost,
+          phonesCost: totalPhonesCost,
+          totalStockCost: totalAccessoriesCost + totalPhonesCost
         },
         monthlySeries,
         topShops
@@ -11988,7 +12026,8 @@ platformAdminRouter.get(
         db.select({
           shopId: mobileUnits.shopId,
           count: sql9`count(*)::int`
-        }).from(mobileUnits).where(eq13(mobileUnits.status, "available")).groupBy(mobileUnits.shopId)
+        }).from(mobileUnits).where(eq13(mobileUnits.status, "available")).groupBy(mobileUnits.shopId),
+        fetchPlatformStockCostsByShop(db)
       ]);
       const membersByShop = /* @__PURE__ */ new Map();
       for (const m of membershipRows) {
@@ -12849,7 +12888,8 @@ platformAdminRouter.get(
         staffPerShop,
         dealersPerShop,
         productsPerShop,
-        mobilesPerShop
+        mobilesPerShop,
+        getShopStockCost
       ] = await Promise.all([
         db.select({
           monthKey: sql9`to_char(date_trunc('month', ${sales.createdAtTs} AT TIME ZONE 'Asia/Karachi'), 'YYYY-MM')`,
@@ -12903,7 +12943,8 @@ platformAdminRouter.get(
         db.select({
           shopId: mobileUnits.shopId,
           count: sql9`count(*)::int`
-        }).from(mobileUnits).where(eq13(mobileUnits.status, "available")).groupBy(mobileUnits.shopId)
+        }).from(mobileUnits).where(eq13(mobileUnits.status, "available")).groupBy(mobileUnits.shopId),
+        fetchPlatformStockCostsByShop(db)
       ]);
       const salesMonthMap = new Map(monthlySalesRows.map((r) => [r.monthKey, r]));
       const payMonthMap = new Map(monthlyPayRows.map((r) => [r.monthKey, Number(r.paymentsCollected || 0)]));
@@ -12943,6 +12984,7 @@ platformAdminRouter.get(
         const invoiceCount = Number(sRow?.invoiceCount || 0);
         const netCashFlow = cashCollected - eVal;
         const collectionRate = grossSales > 0 ? Math.round(cashCollected / grossSales * 1e3) / 10 : 0;
+        const stockCost = getShopStockCost(s.id);
         return {
           shopId: s.id,
           shopName: s.name,
@@ -12964,7 +13006,10 @@ platformAdminRouter.get(
           staffCount: staffMap.get(s.id) || 0,
           dealerCount: dealerMap.get(s.id) || 0,
           productCount: productMap.get(s.id) || 0,
-          availableMobileCount: mobileMap.get(s.id) || 0
+          availableMobileCount: mobileMap.get(s.id) || 0,
+          accessoriesCost: stockCost.accessoriesCost,
+          phonesCost: stockCost.phonesCost,
+          totalStockCost: stockCost.totalStockCost
         };
       }).sort((a, b) => b.grossSales - a.grossSales);
       const combinedGross = rawBreakdown.reduce((sum, r) => sum + r.grossSales, 0);
@@ -12979,9 +13024,22 @@ platformAdminRouter.get(
           expenses: acc.expenses + row.expenses,
           outstanding: acc.outstanding + row.outstanding,
           invoiceCount: acc.invoiceCount + row.invoiceCount,
-          reversedCount: acc.reversedCount + row.reversedCount
+          reversedCount: acc.reversedCount + row.reversedCount,
+          accessoriesCost: acc.accessoriesCost + row.accessoriesCost,
+          phonesCost: acc.phonesCost + row.phonesCost,
+          totalStockCost: acc.totalStockCost + row.totalStockCost
         }),
-        { grossSales: 0, cashCollected: 0, expenses: 0, outstanding: 0, invoiceCount: 0, reversedCount: 0 }
+        {
+          grossSales: 0,
+          cashCollected: 0,
+          expenses: 0,
+          outstanding: 0,
+          invoiceCount: 0,
+          reversedCount: 0,
+          accessoriesCost: 0,
+          phonesCost: 0,
+          totalStockCost: 0
+        }
       );
       const totals = {
         ...rawTotals,
@@ -13143,7 +13201,7 @@ import { Router as Router16 } from "express";
 
 // src/server/routes/inventory-admin/dealersRoutes.ts
 import { Router as Router11 } from "express";
-import { and as and13, asc as asc2, eq as eq14, ilike as ilike2, inArray as inArray7, ne as ne3, or as or5, sql as sql10 } from "drizzle-orm";
+import { and as and13, asc as asc2, eq as eq14, ilike as ilike2, inArray as inArray7, ne as ne4, or as or5, sql as sql10 } from "drizzle-orm";
 
 // src/server/routes/inventory-admin/schemas.ts
 import { z as z6 } from "zod";
@@ -13262,7 +13320,7 @@ dealersAdminRouter.get(
         }).from(sales).where(
           and13(
             eq14(sales.shopId, ctx.shopId),
-            ne3(sales.isReversed, true),
+            ne4(sales.isReversed, true),
             inArray7(sales.dealerId, dealerIds)
           )
         ).groupBy(sales.dealerId),
@@ -13272,7 +13330,7 @@ dealersAdminRouter.get(
         }).from(dealerLoans).where(
           and13(
             eq14(dealerLoans.shopId, ctx.shopId),
-            ne3(dealerLoans.isReversed, true),
+            ne4(dealerLoans.isReversed, true),
             inArray7(dealerLoans.dealerId, dealerIds)
           )
         ).groupBy(dealerLoans.dealerId),
@@ -13282,7 +13340,7 @@ dealersAdminRouter.get(
         }).from(payments).where(
           and13(
             eq14(payments.shopId, ctx.shopId),
-            ne3(payments.isReversed, true),
+            ne4(payments.isReversed, true),
             inArray7(payments.dealerId, dealerIds)
           )
         ).groupBy(payments.dealerId),
@@ -13292,7 +13350,7 @@ dealersAdminRouter.get(
         }).from(supplierPurchases).where(
           and13(
             eq14(supplierPurchases.shopId, ctx.shopId),
-            ne3(supplierPurchases.isReversed, true),
+            ne4(supplierPurchases.isReversed, true),
             inArray7(supplierPurchases.dealerId, dealerIds)
           )
         ).groupBy(supplierPurchases.dealerId),
@@ -13302,7 +13360,7 @@ dealersAdminRouter.get(
         }).from(supplierPayments).where(
           and13(
             eq14(supplierPayments.shopId, ctx.shopId),
-            ne3(supplierPayments.isReversed, true),
+            ne4(supplierPayments.isReversed, true),
             inArray7(supplierPayments.dealerId, dealerIds)
           )
         ).groupBy(supplierPayments.dealerId)
@@ -13362,7 +13420,7 @@ dealersAdminRouter.get(
           billsCount: sql10`count(*)::int`,
           totalSales: sql10`coalesce(sum(${sales.total}), 0)::bigint`
         }).from(sales).where(
-          and13(eq14(sales.shopId, ctx.shopId), eq14(sales.dealerId, dealerId), ne3(sales.isReversed, true))
+          and13(eq14(sales.shopId, ctx.shopId), eq14(sales.dealerId, dealerId), ne4(sales.isReversed, true))
         ),
         db.select({
           loansCount: sql10`count(*)::int`,
@@ -13371,7 +13429,7 @@ dealersAdminRouter.get(
           and13(
             eq14(dealerLoans.shopId, ctx.shopId),
             eq14(dealerLoans.dealerId, dealerId),
-            ne3(dealerLoans.isReversed, true)
+            ne4(dealerLoans.isReversed, true)
           )
         ),
         db.select({
@@ -13381,7 +13439,7 @@ dealersAdminRouter.get(
           and13(
             eq14(payments.shopId, ctx.shopId),
             eq14(payments.dealerId, dealerId),
-            ne3(payments.isReversed, true)
+            ne4(payments.isReversed, true)
           )
         ),
         db.select({
@@ -13391,7 +13449,7 @@ dealersAdminRouter.get(
           and13(
             eq14(supplierPurchases.shopId, ctx.shopId),
             eq14(supplierPurchases.dealerId, dealerId),
-            ne3(supplierPurchases.isReversed, true)
+            ne4(supplierPurchases.isReversed, true)
           )
         ),
         db.select({
@@ -13401,7 +13459,7 @@ dealersAdminRouter.get(
           and13(
             eq14(supplierPayments.shopId, ctx.shopId),
             eq14(supplierPayments.dealerId, dealerId),
-            ne3(supplierPayments.isReversed, true)
+            ne4(supplierPayments.isReversed, true)
           )
         )
       ]);
@@ -13779,7 +13837,7 @@ dealersAdminRouter.get(
 
 // src/server/routes/inventory-admin/catalogRoutes.ts
 import { Router as Router12 } from "express";
-import { and as and14, asc as asc3, eq as eq15, ilike as ilike3, inArray as inArray8, ne as ne4, or as or6, sql as sql11 } from "drizzle-orm";
+import { and as and14, asc as asc3, eq as eq15, ilike as ilike3, inArray as inArray8, ne as ne5, or as or6, sql as sql11 } from "drizzle-orm";
 var catalogAdminRouter = Router12();
 catalogAdminRouter.get(
   "/meta/catalog-refs",
@@ -13821,7 +13879,7 @@ catalogAdminRouter.get(
       const includeSerialized = req.query.includeSerialized === "true";
       const filters = [eq15(products.shopId, ctx.shopId)];
       if (!includeSerialized) {
-        filters.push(ne4(products.trackingType, "serialized"));
+        filters.push(ne5(products.trackingType, "serialized"));
       }
       if (categoryId && categoryId !== "all") {
         filters.push(eq15(products.categoryId, categoryId));
