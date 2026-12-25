@@ -238,6 +238,9 @@ export interface PlatformOverviewResponse {
     totalStaff: number;
     totalProducts: number;
     totalAvailableMobiles?: number;
+    accessoriesCost?: number;
+    phonesCost?: number;
+    totalStockCost?: number;
   };
   monthlySeries: PlatformMonthlySeriesPoint[];
   topShops: Array<{
@@ -259,6 +262,9 @@ export interface PlatformOverviewResponse {
     dealerCount?: number;
     productCount?: number;
     availableMobileCount?: number;
+    accessoriesCost?: number;
+    phonesCost?: number;
+    totalStockCost?: number;
     enabledPacksCount: number;
     enabledFeaturesCount: number;
     totalFeaturesCount: number;
@@ -299,6 +305,9 @@ export interface PlatformSalesAnalyticsResponse {
     outstanding: number;
     invoiceCount: number;
     reversedCount: number;
+    accessoriesCost?: number;
+    phonesCost?: number;
+    totalStockCost?: number;
   };
   monthlySeries: PlatformMonthlySeriesPoint[];
   shopBreakdown: Array<{
@@ -323,6 +332,9 @@ export interface PlatformSalesAnalyticsResponse {
     dealerCount?: number;
     productCount?: number;
     availableMobileCount?: number;
+    accessoriesCost?: number;
+    phonesCost?: number;
+    totalStockCost?: number;
   }>;
 }
 

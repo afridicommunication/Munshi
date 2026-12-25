@@ -1,5 +1,5 @@
 import { Router, type NextFunction, type Response } from 'express';
-import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { ensureRuntimeSchema, getDb, isDatabaseConfigured } from '../../db/index.ts';
 import {
@@ -752,6 +752,47 @@ platformAdminRouter.post('/platform/auth/replace', requireDatabase, async (req, 
   }
 });
 
+async function fetchPlatformStockCostsByShop(db: ReturnType<typeof getDb>) {
+  const [accRows, phoneRows] = await Promise.all([
+    db
+      .select({
+        shopId: products.shopId,
+        cost: sql<string>`coalesce(sum(coalesce(${inventoryLocations.quantity}, 0) * ${products.purchaseCost}), 0)`,
+      })
+      .from(products)
+      .leftJoin(
+        inventoryLocations,
+        and(
+          eq(inventoryLocations.productId, products.id),
+          eq(inventoryLocations.shopId, products.shopId)
+        )
+      )
+      .where(ne(products.trackingType, 'serialized'))
+      .groupBy(products.shopId),
+    db
+      .select({
+        shopId: mobileUnits.shopId,
+        cost: sql<string>`coalesce(sum(${mobileUnits.purchaseCost}), 0)`,
+      })
+      .from(mobileUnits)
+      .where(eq(mobileUnits.status, 'available'))
+      .groupBy(mobileUnits.shopId),
+  ]);
+
+  const accMap = new Map(accRows.map((r) => [r.shopId, Math.round(Number(r.cost || 0))]));
+  const phoneMap = new Map(phoneRows.map((r) => [r.shopId, Math.round(Number(r.cost || 0))]));
+
+  return (shopId: string) => {
+    const accessoriesCost = accMap.get(shopId) || 0;
+    const phonesCost = phoneMap.get(shopId) || 0;
+    return {
+      accessoriesCost,
+      phonesCost,
+      totalStockCost: accessoriesCost + phonesCost,
+    };
+  };
+}
+
 // Dedicated Super Admin Sign-In
 platformAdminRouter.post('/platform/auth/login', requireDatabase, async (req, res) => {
   const parsed = superAdminLoginSchema.safeParse(req.body);
@@ -859,6 +900,7 @@ platformAdminRouter.get(
         monthlySalesRows,
         monthlyPayRows,
         monthlyExpRows,
+        getShopStockCost,
       ] = await Promise.all([
         db
           .select({
@@ -965,6 +1007,7 @@ platformAdminRouter.get(
           .from(expenses)
           .where(and(eq(expenses.isReversed, false), gte(expenses.createdAtTs, sixMonthStart)))
           .groupBy(sql`to_char(date_trunc('month', ${expenses.createdAtTs} AT TIME ZONE 'Asia/Karachi'), 'YYYY-MM')`),
+        fetchPlatformStockCostsByShop(db),
       ]);
 
       const activeShopsCount = allShops.filter((s) => s.status === 'active').length;
@@ -1042,6 +1085,7 @@ platformAdminRouter.get(
           const pSales = Number(pRow?.grossSales || 0);
           const pCash = periodPayMap.get(s.id) || 0;
           const pExp = periodExpMap.get(s.id) || 0;
+          const stockCost = getShopStockCost(s.id);
           return {
             shopId: s.id,
             shopName: s.name,
@@ -1061,6 +1105,9 @@ platformAdminRouter.get(
             dealerCount: dealerShopMap.get(s.id) || 0,
             productCount: productShopMap.get(s.id) || 0,
             availableMobileCount: mobileShopMap.get(s.id) || 0,
+            accessoriesCost: stockCost.accessoriesCost,
+            phonesCost: stockCost.phonesCost,
+            totalStockCost: stockCost.totalStockCost,
             enabledPacksCount: cfg.enabledPacks.length,
             enabledFeaturesCount: summary.enabled,
             totalFeaturesCount: summary.total,
@@ -1068,6 +1115,9 @@ platformAdminRouter.get(
           };
         })
         .sort((a, b) => b.periodSales - a.periodSales || b.allTimeSales - a.allTimeSales);
+
+      const totalAccessoriesCost = topShops.reduce((sum, s) => sum + s.accessoriesCost, 0);
+      const totalPhonesCost = topShops.reduce((sum, s) => sum + s.phonesCost, 0);
 
       return res.json({
         period,
@@ -1089,6 +1139,9 @@ platformAdminRouter.get(
           totalStaff,
           totalProducts,
           totalAvailableMobiles,
+          accessoriesCost: totalAccessoriesCost,
+          phonesCost: totalPhonesCost,
+          totalStockCost: totalAccessoriesCost + totalPhonesCost,
         },
         monthlySeries,
         topShops,
@@ -1192,6 +1245,7 @@ platformAdminRouter.get(
           .from(mobileUnits)
           .where(eq(mobileUnits.status, 'available'))
           .groupBy(mobileUnits.shopId),
+        fetchPlatformStockCostsByShop(db),
       ]);
 
       const membersByShop = new Map<string, typeof membershipRows>();
@@ -2281,6 +2335,7 @@ platformAdminRouter.get(
         dealersPerShop,
         productsPerShop,
         mobilesPerShop,
+        getShopStockCost,
       ] = await Promise.all([
         db
           .select({
@@ -2382,6 +2437,7 @@ platformAdminRouter.get(
           .from(mobileUnits)
           .where(eq(mobileUnits.status, 'available'))
           .groupBy(mobileUnits.shopId),
+        fetchPlatformStockCostsByShop(db),
       ]);
 
       const salesMonthMap = new Map(monthlySalesRows.map((r) => [r.monthKey, r]));
@@ -2428,6 +2484,7 @@ platformAdminRouter.get(
           const netCashFlow = cashCollected - eVal;
           const collectionRate =
             grossSales > 0 ? Math.round((cashCollected / grossSales) * 1000) / 10 : 0;
+          const stockCost = getShopStockCost(s.id);
           return {
             shopId: s.id,
             shopName: s.name,
@@ -2450,6 +2507,9 @@ platformAdminRouter.get(
             dealerCount: dealerMap.get(s.id) || 0,
             productCount: productMap.get(s.id) || 0,
             availableMobileCount: mobileMap.get(s.id) || 0,
+            accessoriesCost: stockCost.accessoriesCost,
+            phonesCost: stockCost.phonesCost,
+            totalStockCost: stockCost.totalStockCost,
           };
         })
         .sort((a, b) => b.grossSales - a.grossSales);
@@ -2469,8 +2529,21 @@ platformAdminRouter.get(
           outstanding: acc.outstanding + row.outstanding,
           invoiceCount: acc.invoiceCount + row.invoiceCount,
           reversedCount: acc.reversedCount + row.reversedCount,
+          accessoriesCost: acc.accessoriesCost + row.accessoriesCost,
+          phonesCost: acc.phonesCost + row.phonesCost,
+          totalStockCost: acc.totalStockCost + row.totalStockCost,
         }),
-        { grossSales: 0, cashCollected: 0, expenses: 0, outstanding: 0, invoiceCount: 0, reversedCount: 0 }
+        {
+          grossSales: 0,
+          cashCollected: 0,
+          expenses: 0,
+          outstanding: 0,
+          invoiceCount: 0,
+          reversedCount: 0,
+          accessoriesCost: 0,
+          phonesCost: 0,
+          totalStockCost: 0,
+        }
       );
 
       const totals = {

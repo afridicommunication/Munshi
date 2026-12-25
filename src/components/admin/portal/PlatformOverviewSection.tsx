@@ -92,8 +92,9 @@ export const PlatformOverviewSection: React.FC<PlatformOverviewSectionProps> = (
               </Badge>
             </div>
             <div className="text-[11px] text-[#6b7280] truncate mt-0.5">
-              {branch.staffCount ?? 0} staff · {branch.dealerCount ?? 0} dealers ·{' '}
-              {branch.availableMobileCount ?? 0} phones in stock
+              {branch.dealerCount ?? 0} dealers ·{' '}
+              {branch.availableMobileCount ?? 0} phones in stock · Stock:{' '}
+              {formatPkr(branch.totalStockCost ?? 0)}
             </div>
           </div>
         </div>
@@ -249,7 +250,7 @@ export const PlatformOverviewSection: React.FC<PlatformOverviewSectionProps> = (
       </div>
 
       {/* Secondary Combined Operations Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="rounded-xl bg-white border border-[#dde5dc] px-4 py-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold text-[#6b7280] uppercase tracking-wider">
@@ -270,9 +271,8 @@ export const PlatformOverviewSection: React.FC<PlatformOverviewSectionProps> = (
               Net Cash Flow
             </div>
             <div
-              className={`text-base font-bold font-mono tabular-nums mt-0.5 ${
-                periodNetCashFlow >= 0 ? 'text-primary' : 'text-rose-600'
-              }`}
+              className={`text-base font-bold font-mono tabular-nums mt-0.5 ${periodNetCashFlow >= 0 ? 'text-primary' : 'text-rose-600'
+                }`}
             >
               {formatPkr(periodNetCashFlow)}
             </div>
@@ -300,14 +300,30 @@ export const PlatformOverviewSection: React.FC<PlatformOverviewSectionProps> = (
         <div className="rounded-xl bg-white border border-[#dde5dc] px-4 py-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold text-[#6b7280] uppercase tracking-wider">
-              Dealers · Staff · Phones
+              Invested Stock Cost
+            </div>
+            <div className="text-base font-bold font-mono text-[#1b1f1c] tabular-nums mt-0.5">
+              {formatPkr(overview?.kpis.totalStockCost ?? 0)}
+            </div>
+            <div className="text-[10px] text-[#6b7280] truncate mt-0.5">
+              Acc: {formatPkr(overview?.kpis.accessoriesCost ?? 0)} · Phones:{' '}
+              {formatPkr(overview?.kpis.phonesCost ?? 0)}
+            </div>
+          </div>
+          <div className="w-9 h-9 rounded-lg bg-emerald-50 text-primary flex items-center justify-center shrink-0">
+            <Banknote className="w-4.5 h-4.5" />
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-white border border-[#dde5dc] px-4 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold text-[#6b7280] uppercase tracking-wider">
+              Dealers · Phones
             </div>
             <div className="text-sm font-bold text-[#1b1f1c] tabular-nums mt-1 flex items-center gap-2 flex-wrap">
               <span>{overview?.kpis.totalDealers ?? 0} dealers</span>
               <span className="text-[#9ca3af]">·</span>
-              <span>{overview?.kpis.totalStaff ?? 0} staff</span>
-              <span className="text-[#9ca3af]">·</span>
-              <span>{overview?.kpis.totalAvailableMobiles ?? 0} IMEIs</span>
+              <span>{overview?.kpis.totalAvailableMobiles ?? 0} phones</span>
             </div>
           </div>
           <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">

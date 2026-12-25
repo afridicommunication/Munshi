@@ -84,9 +84,12 @@ export const PlatformSalesSection: React.FC<PlatformSalesSectionProps> = ({
       'Expenses (PKR)',
       'Net Cash Flow (PKR)',
       'Outstanding Credit (PKR)',
-      'Active Staff',
       'Dealers',
-      'Available Phones',
+      'Accessories',
+      'Phones',
+      'Accessories Cost (PKR)',
+      'Phones Cost (PKR)',
+      'Total Stock Cost (PKR)',
       'All-Time Sales (PKR)',
     ];
     const rows = breakdown.map((b) => [
@@ -101,9 +104,12 @@ export const PlatformSalesSection: React.FC<PlatformSalesSectionProps> = ({
       b.expenses ?? 0,
       b.netCashFlow ?? 0,
       b.outstanding,
-      b.staffCount ?? 0,
       b.dealerCount ?? 0,
+      b.productCount ?? 0,
       b.availableMobileCount ?? 0,
+      b.accessoriesCost ?? 0,
+      b.phonesCost ?? 0,
+      b.totalStockCost ?? 0,
       b.allTimeSales ?? 0,
     ]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -326,7 +332,7 @@ export const PlatformSalesSection: React.FC<PlatformSalesSectionProps> = ({
       </div>
 
       {/* Quick Report Summary Bar */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="rounded-xl bg-white border border-[#dde5dc] px-4 py-3">
           <div className="text-[11px] font-semibold text-[#6b7280] uppercase tracking-wider">
             Total Bills Issued
@@ -354,10 +360,22 @@ export const PlatformSalesSection: React.FC<PlatformSalesSectionProps> = ({
         </div>
         <div className="rounded-xl bg-white border border-[#dde5dc] px-4 py-3">
           <div className="text-[11px] font-semibold text-[#6b7280] uppercase tracking-wider">
-            Reversed / Voided Bills
+            Reversed / Cancelled Bills
           </div>
           <div className="text-base font-bold font-mono text-[#4b5563] tabular-nums mt-0.5">
             {(totals?.reversedCount ?? 0).toLocaleString()}
+          </div>
+        </div>
+        <div className="rounded-xl bg-white border border-[#dde5dc] px-4 py-3">
+          <div className="text-[11px] font-semibold text-[#6b7280] uppercase tracking-wider">
+            Invested Stock Cost
+          </div>
+          <div className="text-base font-bold font-mono text-[#1b1f1c] tabular-nums mt-0.5">
+            {formatPkr(totals?.totalStockCost ?? 0)}
+          </div>
+          <div className="text-[10px] text-[#6b7280] mt-0.5 truncate">
+            Acc: {formatPkr(totals?.accessoriesCost ?? 0)} · Phones:{' '}
+            {formatPkr(totals?.phonesCost ?? 0)}
           </div>
         </div>
       </div>
@@ -503,23 +521,35 @@ export const PlatformSalesSection: React.FC<PlatformSalesSectionProps> = ({
                     </div>
                   </div>
 
+                  {/* Branch Invested Stock Cost */}
+                  <div className="rounded-xl bg-[#f7f9f5] border border-[#e5ede6] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="text-[10px] font-semibold text-[#6b7280] uppercase tracking-wider block">
+                        Stock Invested (Overall Cost)
+                      </span>
+                      <span className="text-sm font-bold font-mono text-[#1b1f1c] tabular-nums">
+                        {formatPkr(branch.totalStockCost ?? 0)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#4b5563] font-mono tabular-nums flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span>Accessories: {formatPkr(branch.accessoriesCost ?? 0)}</span>
+                      <span>Phones: {formatPkr(branch.phonesCost ?? 0)}</span>
+                    </div>
+                  </div>
+
                   {/* Branch Operational Footprint Footer */}
                   <div className="pt-3 border-t border-[#eef2ed] flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-[#4b5563]">
-                    <span className="inline-flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5 text-primary" />
-                      <strong>{branch.staffCount ?? 0}</strong> Staff
-                    </span>
                     <span className="inline-flex items-center gap-1">
                       <Users className="w-3.5 h-3.5 text-[#6b7280]" />
                       <strong>{branch.dealerCount ?? 0}</strong> Dealers
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <Package className="w-3.5 h-3.5 text-[#6b7280]" />
-                      <strong>{branch.productCount ?? 0}</strong> SKUs
+                      <strong>{branch.productCount ?? 0}</strong> Accessories
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <Smartphone className="w-3.5 h-3.5 text-primary" />
-                      <strong>{branch.availableMobileCount ?? 0}</strong> Available Phones
+                      <strong>{branch.availableMobileCount ?? 0}</strong> Phones
                     </span>
                   </div>
                 </div>
