@@ -37,6 +37,7 @@ import { isValidImeiDigits, normalizeImeiDigits, normalizeSkuKey } from '../../l
 import { isWalkInDealer } from '../../lib/customerHelpers';
 import { generateIdempotencyKey } from '../../lib/apiAdapter';
 import { nextSequentialDocNumber } from '../../lib/outboxHelpers';
+import { markQueryEntityCreated } from '../../store/useQueryCacheStore';
 import type { AppContextType } from '../appContextTypes';
 
 interface UseSupplierAndMobileActionsParams {
@@ -899,6 +900,8 @@ export function useSupplierAndMobileActions(params: UseSupplierAndMobileActionsP
     if (newBrandsCreated.length > 0) setBrands(updatedBrands);
     if (newProductsCreated.length > 0 || hasProductUpdates) setProducts(updatedProducts);
     setMobileUnits((prev) => [...createdUnits, ...prev]);
+    createdUnits.forEach((u) => markQueryEntityCreated(u.id));
+    newProductsCreated.forEach((p) => markQueryEntityCreated(p.id));
 
     setInventoryLocations((prevLocs) => {
       const next = [...prevLocs];

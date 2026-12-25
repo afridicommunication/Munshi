@@ -49,11 +49,15 @@ export function getPrefixesForOutboxEntity(entityType: string): string[] {
       return ['dashboard', 'sales', 'products', 'mobiles', 'dealers', 'dealer-summary', 'payments', 'audit-logs'];
     case 'payment':
       return ['dashboard', 'payments', 'sales', 'dealers', 'dealer-summary', 'audit-logs'];
+    case 'loan':
     case 'dealer_loan':
     case 'dealer':
       return ['dashboard', 'dealers', 'dealer-summary', 'audit-logs'];
     case 'expense':
+    case 'daily_register':
+    case 'owner_capital':
       return ['dashboard', 'expenses', 'audit-logs'];
+    case 'mobile_lot':
     case 'mobile_unit':
       return ['dashboard', 'mobiles', 'products', 'audit-logs'];
     case 'product':
@@ -61,6 +65,8 @@ export function getPrefixesForOutboxEntity(entityType: string): string[] {
     case 'brand':
     case 'shelf':
       return ['dashboard', 'products', 'mobiles', 'audit-logs'];
+    case 'stock':
+      return ['dashboard', 'products', 'stock-movements', 'stock-adjustments', 'audit-logs'];
     case 'stock_movement':
       return ['dashboard', 'products', 'stock-movements', 'audit-logs'];
     case 'stock_adjustment':
@@ -68,6 +74,8 @@ export function getPrefixesForOutboxEntity(entityType: string): string[] {
     case 'supplier_purchase':
     case 'supplier_payment':
       return ['dashboard', 'dealers', 'dealer-summary', 'audit-logs'];
+    case 'reversal':
+      return ALL_QUERY_CACHE_PREFIXES;
     default:
       return ['dashboard', 'audit-logs'];
   }

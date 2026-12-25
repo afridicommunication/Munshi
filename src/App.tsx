@@ -15,11 +15,9 @@ import { evaluateRouteAccess, getFirstAccessibleRoute } from './lib/featureFlags
 import { isRestrictedBranchStaff } from './config/ownerPortal';
 import { setQueryCacheScope } from './store/useQueryCacheStore';
 import { PageContentSkeleton } from './components/ui/Skeleton';
+import { AuthPage } from './pages/AuthPage';
 
-// Lazy-loaded Auth, Drawers & Modals (loaded only when needed)
-const AuthPage = React.lazy(() =>
-  import('./pages/AuthPage').then((m) => ({ default: m.AuthPage }))
-);
+// Lazy-loaded Drawers & Modals (loaded only when needed)
 const LowStockNotificationDrawer = React.lazy(() =>
   import('./components/drawers/LowStockNotificationDrawer').then((m) => ({
     default: m.LowStockNotificationDrawer,
@@ -210,9 +208,7 @@ const AppContent: React.FC = () => {
   if (!isAuthenticated || needsWorkspaceSetup) {
     return (
       <>
-        <Suspense fallback={<PageContentSkeleton />}>
-          <AuthPage />
-        </Suspense>
+        <AuthPage />
         <ToastContainer />
       </>
     );

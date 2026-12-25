@@ -22,7 +22,6 @@ interface SignInViewProps {
   onLoginLocal: (identifier: string, password?: string) => { success: boolean; error?: string };
   onSignInCloud: (identifier: string, password: string) => Promise<{ success: boolean; error?: string }>;
   onGoToBookDemo: () => void;
-  onGoToForgot: () => void;
   onGoToSuperAdminSetup: () => void;
   onGoToSuperAdminReplace: () => void;
 }
@@ -44,7 +43,6 @@ export const SignInView: React.FC<SignInViewProps> = ({
   onLoginLocal,
   onSignInCloud,
   onGoToBookDemo,
-  onGoToForgot,
   onGoToSuperAdminSetup,
   onGoToSuperAdminReplace,
 }) => {
@@ -158,17 +156,6 @@ export const SignInView: React.FC<SignInViewProps> = ({
           }}
           placeholder="Enter password"
           leftElement={<Lock className="w-4 h-4 text-ink-faint" />}
-          labelAction={
-            !databaseConfigured ? (
-              <button
-                type="button"
-                onClick={onGoToForgot}
-                className="text-xs text-ink-muted hover:text-brand font-semibold transition-colors cursor-pointer"
-              >
-                Forgot password?
-              </button>
-            ) : undefined
-          }
           rightElement={
             <button
               type="button"

@@ -9,7 +9,6 @@ import { AuthHeroPanel } from '../components/auth/AuthHeroPanel';
 import { WorkspaceSetupView } from '../components/auth/WorkspaceSetupView';
 import { SignInView } from '../components/auth/SignInView';
 import { BookDemoView } from '../components/auth/BookDemoView';
-import { ForgotPasswordView } from '../components/auth/ForgotPasswordView';
 import { SuperAdminSetupView } from '../components/auth/SuperAdminSetupView';
 import { AuthMode } from '../components/auth/authTypes';
 
@@ -17,9 +16,6 @@ export const AuthPage: React.FC = () => {
   const {
     login,
     loginDemoUser,
-    sendPasswordResetOtp,
-    verifyPasswordResetOtp,
-    resetPasswordWithOtp,
     showToast,
     authConfig,
     currentUser,
@@ -148,7 +144,6 @@ export const AuthPage: React.FC = () => {
                 onLoginLocal={login}
                 onSignInCloud={signInCloud}
                 onGoToBookDemo={() => setMode('book_demo')}
-                onGoToForgot={() => setMode('forgot_email')}
                 onGoToSuperAdminSetup={() => setMode('super_admin_setup')}
                 onGoToSuperAdminReplace={() => setMode('super_admin_replace')}
               />
@@ -163,22 +158,6 @@ export const AuthPage: React.FC = () => {
                 }}
               />
             )}
-
-            {!needsWorkspaceSetup &&
-              (mode === 'forgot_email' || mode === 'forgot_otp' || mode === 'forgot_reset') && (
-                <ForgotPasswordView
-                  mode={mode}
-                  onModeChange={setMode}
-                  onSendPasswordResetOtp={sendPasswordResetOtp}
-                  onVerifyPasswordResetOtp={verifyPasswordResetOtp}
-                  onResetPasswordWithOtp={resetPasswordWithOtp}
-                  onResetSuccess={(email, nextPw) => {
-                    setSignInIdentifier(email);
-                    setSignInPassword(nextPw);
-                    setMode('signin');
-                  }}
-                />
-              )}
 
             {!needsWorkspaceSetup &&
               (mode === 'super_admin_setup' || mode === 'super_admin_replace') && (
